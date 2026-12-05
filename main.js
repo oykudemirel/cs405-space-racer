@@ -56,7 +56,7 @@ function wrapped(tex, st) {
 const sphUV = d => vec2(atan(d.z, d.x).div(2 * Math.PI).add(0.5),   // longitude → u
                         asin(d.y.clamp(-1, 1)).div(Math.PI).add(0.5)); // latitude → v (clamp: rounding)
 const dir = positionGeometry.normalize();       // direction from the sphere's centre to this point
-const sky = colourTexture(paint.sky(), false);  // 2048 × 1024 latitude–longitude picture
+const sky = colourTexture('textures/stars.jpg', false);  // 2048 × 1024 latitude–longitude picture
 // a sphere 1.5 km across, seen from INSIDE: BackSide draws the inner faces
 const dome = add(new THREE.SphereGeometry(1500, 64, 32),
                  new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide }));   // MeshBasic: no lighting
