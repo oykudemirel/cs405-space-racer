@@ -19,6 +19,8 @@ In this folder: `python3 -m http.server 8405`, then open http://localhost:8405/ 
 | textures/worldmap.jpg | NASA Blue Marble | Public domain |
 | textures/stars.jpg  | Solar System Scope, solarsystemscope.com/textures | CC BY 4.0 |
 | textures/planet.jpg | Solar System Scope, solarsystemscope.com/textures | CC BY 4.0 |
+| textures/sun.jpg | Solar System Scope, solarsystemscope.com/textures | CC BY 4.0 |
+
 
 ## AI use
 | Tool | What I asked | What I kept |

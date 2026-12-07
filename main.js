@@ -11,10 +11,13 @@ import { Driver, CameraRig, run, paint, SUN_DIR } from './lib.js';
 const renderer = new THREE.WebGPURenderer({ antialias: true });   // 4× multisampling
 await renderer.init();                          // ask the browser for a GPU device (async)
 const scene = new THREE.Scene();                // the root of the scene graph
-// 60° vertical field of view; near 0.1 m, far 4 km (Week 4: perspective projection)
-const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 4000);
+// 60° vertical field of view; near 0.5 m, far 20 km (Week 4: perspective projection)
+const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 20000);
+
+const STAR_DIR = new THREE.Vector3(1, 0.3, 0.5).normalize();   // towards the star: right, a bit up, a bit towards the player
+
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);   // parallel light, warm white
-sun.position.copy(SUN_DIR).multiplyScalar(200);   // only its DIRECTION matters: towards SUN_DIR
+sun.position.copy(STAR_DIR);   // only its direction matters
 scene.add(sun);
 
 // ── the track: a closed Catmull–Rom curve (Week 6) → strips of triangles ──
@@ -62,10 +65,27 @@ const dome = add(new THREE.SphereGeometry(1500, 64, 32),
                  new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide }));   // MeshBasic: no lighting
 dome.material.colorNode = wrapped(sky, sphUV(dir));   // the sky in that direction
 
+dome.material.depthWrite = false;              //  we don't want the sky to block anything else 
+dome.renderOrder = -1;                         //  we draw the sky first and then everything else
+
+const planet = add(new THREE.SphereGeometry(600, 64, 32), new THREE.MeshStandardNodeMaterial({ roughness: 0.9 }));
+planet.material.colorNode = wrapped(colourTexture('textures/planet.jpg', false), sphUV(dir));
+planet.position.set(0, 0, -8000);
+
+
+
+const Sun = add (new THREE.SphereGeometry(300, 32, 16), new THREE.MeshBasicNodeMaterial({ color: 0xfff1dc }));
+Sun.material.colorNode = wrapped(colourTexture('textures/sun.jpg', false), sphUV(dir)).mul(3);
+Sun.position.set(0, 0, -8000).add(STAR_DIR.clone().multiplyScalar(8000));  
+
+
 // ── STEP 6 · environment map: the same sky, looked up by the REFLECTED direction ──
 sky.mapping = THREE.EquirectangularReflectionMapping;   // tell Three.js the picture is latitude–longitude
 scene.environment = sky;                        // image-based light for every Standard/Physical material:
                                                 // pre-filtered once by roughness (PMREM), then reused
+
+
+
 
 // ── STEP 9 · post-processing: scene → texture → full-screen passes (multi-pass #3) ──
 const pipeline = new THREE.RenderPipeline(renderer);   // replaces renderer.render in the loop
@@ -84,8 +104,9 @@ pipeline.outputNode = vec4(final, 1);           // what the last full-screen pas
 // ── the game loop: run() calls frame() once per displayed frame (see lib.js) ──
 const driver = new Driver(track, car);          // moves car.root: autopilot or arrow keys
 const rig = new CameraRig(camera, driver, scenery.tvCam);   // moves the camera after the car
-run({ renderer, camera, driver, rig, step: 1, title: 'Space Racer', panel: null, frame() {
+run({ renderer, camera, driver, rig, step: 1, title: 'Space Racer', panel: null, frame(dt) {
   dome.position.copy(camera.position);          // the sky moves with us: it is "infinitely far"
+  planet.rotation.y += dt * 0.03;                 // the planet slowly rotates 
   speed.value = 0.06 * Math.max(0, driver.v - 30) / 34;   // blur only above 30 m/s = 108 km/h
   pipeline.render();                            // scene pass + bloom passes + final pass
 } });
