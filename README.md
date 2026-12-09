@@ -32,6 +32,9 @@ All reused code comes from the CS405 Week 9 race game (`race/` folder).
 | textures/stars.jpg  | Solar System Scope, solarsystemscope.com/textures | CC BY 4.0 |
 | textures/planet.jpg | Solar System Scope, solarsystemscope.com/textures | CC BY 4.0 |
 | textures/sun.jpg | Solar System Scope, solarsystemscope.com/textures | CC BY 4.0 |
+| textures/ship_color.jpg  | ambientCG, MetalPlates001 (ambientcg.com) | CC0 1.0 |
+| textures/ship_normal.jpg | ambientCG, MetalPlates001 (NormalGL)      | CC0 1.0 |
+| textures/ship_rough.jpg  | ambientCG, MetalPlates001                 | CC0 1.0 |
 
 
 ## AI use
