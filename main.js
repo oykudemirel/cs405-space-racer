@@ -79,6 +79,59 @@ Sun.material.colorNode = wrapped(colourTexture('textures/sun.jpg', false), sphUV
 Sun.position.set(0, 0, -8000).add(STAR_DIR.clone().multiplyScalar(8000));  
 
 
+// SPACESHIP scenegraph
+const ship = new THREE.Group();                       // the controller will move this
+scene.add(ship);
+const hullGeo = new THREE.CylinderGeometry(0.5, 1, 5, 16);   // top r 0.5, bottom 1, length 5
+hullGeo.rotateX(-Math.PI / 2);                        // rotate the geometry: its axis y → −z, nose forward
+const hull = new THREE.Mesh(hullGeo,
+  new THREE.MeshStandardNodeMaterial({ color: 0x8899aa, roughness: 0.5, metalness: 0.3 }));
+ship.add(hull);                                       // a child of ship, not of scene
+
+
+const wingGeo = new THREE.BoxGeometry(3, 0.15, 1.5);   
+const wingMat = new THREE.MeshStandardNodeMaterial({ color: 0x8899aa, roughness: 0.5, metalness: 0.3 });
+const wingL = new THREE.Mesh(wingGeo, wingMat);
+wingL.position.set(-2, 0, 1);                          // relative to the hull
+hull.add(wingL);
+const wingR = new THREE.Mesh(wingGeo, wingMat);
+wingR.position.set(2, 0, 1);
+hull.add(wingR);
+
+
+const engineGeo = new THREE.CylinderGeometry(0.3, 0.3, 1.5, 12);
+engineGeo.rotateX(-Math.PI / 2);                       
+const engineMat = new THREE.MeshStandardNodeMaterial({ color: 0x333333, roughness: 0.4, metalness: 0.3 });
+const engineL = new THREE.Mesh(engineGeo, engineMat);
+engineL.position.set(-1.2, 0, 0);                     
+wingL.add(engineL);
+const engineR = new THREE.Mesh(engineGeo, engineMat);
+engineR.position.set(1.2, 0, 0);
+wingR.add(engineR);
+
+const flameGeo = new THREE.ConeGeometry(0.2, 0.5, 12);
+flameGeo.rotateX(Math.PI / 2);      
+flameGeo.translate(0, 0, 0.25);       // base at the origin: scale.z stretches it backwards only                 
+const flameMat = new THREE.MeshBasicNodeMaterial({ color: 0xffaa00 });
+const flameL = new THREE.Mesh(flameGeo, flameMat);
+flameL.position.set(0, 0, 0.75);
+engineL.add(flameL);
+const flameR = new THREE.Mesh(flameGeo, flameMat);
+flameR.position.set(0, 0, 0.75);
+engineR.add(flameR);
+
+
+
+
+
+
+
+
+
+
+
+
+
 // ── STEP 6 · environment map: the same sky, looked up by the REFLECTED direction ──
 sky.mapping = THREE.EquirectangularReflectionMapping;   // tell Three.js the picture is latitude–longitude
 scene.environment = sky;                        // image-based light for every Standard/Physical material:
@@ -104,9 +157,16 @@ pipeline.outputNode = vec4(final, 1);           // what the last full-screen pas
 // ── the game loop: run() calls frame() once per displayed frame (see lib.js) ──
 const driver = new Driver(track, car);          // moves car.root: autopilot or arrow keys
 const rig = new CameraRig(camera, driver, scenery.tvCam);   // moves the camera after the car
-run({ renderer, camera, driver, rig, step: 1, title: 'Space Racer', panel: null, frame(dt) {
+run({ renderer, camera, driver, rig, step: 1, title: 'Space Racer', panel: null, frame(dt, t) {
   dome.position.copy(camera.position);          // the sky moves with us: it is "infinitely far"
   planet.rotation.y += dt * 0.03;                 // the planet slowly rotates 
   speed.value = 0.06 * Math.max(0, driver.v - 30) / 34;   // blur only above 30 m/s = 108 km/h
+
+  car.root.visible = false;
+  ship.position.copy(car.root.position);
+  ship.rotation.y = car.root.rotation.y + Math.PI;
+  flameL.scale.z = 1 + 0.3 * Math.sin(t * 30);
+  flameR.scale.z = 1 + 0.3 * Math.sin(t * 30);
+  
   pipeline.render();                            // scene pass + bloom passes + final pass
 } });
