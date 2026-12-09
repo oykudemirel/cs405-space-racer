@@ -11,7 +11,19 @@ In this folder: `python3 -m http.server 8405`, then open http://localhost:8405/ 
 |----|-----------|-----------------|----------------------------|
 
 ## Reused code
-- Week 9 race game: `lib.js`; `main.js` started as `steps/step10.js`.
+All reused code comes from the CS405 Week 9 race game (`race/` folder). 
+
+| What | From (Week 9) | Where in my project | What I changed |
+|------|---------------|--------------------|----------------|
+| Project start | `race/steps/step10.js` | `main.js` | Removed the track, car, scenery, TV camera, cube camera and minimap |
+| `colourTexture()` (sRGB, anisotropy, mipmaps) | `step10.js` | `main.js` | Nothing |
+| `wrapped()` (seam fix with `dFdx`/`dFdy` + `.grad()`) | `step10.js` | `main.js` | Nothing; used for the sky, the planet and the star |
+| `sphUV()` (spherical mapping) | `step10.js` | `main.js` | Nothing; applied to my planet in object space (T2) |
+| Sky dome | `step10.js` | `main.js` | Star texture; `depthWrite = false`, `renderOrder = -1` so the far planet is not hidden |
+| Post-processing (speed blur, bloom, vignette) | `step10.js` | `main.js` | Blur driven by the ship's speed (above 80 m/s) |
+| `gameLoop()` | `run()` in `race/lib.js` | `main.js` | Removed autopilot and laps; new keys (W/S, arrows, R restart); new HUD (speed, distance to the planet) |
+| `CameraRig` (chase camera, free camera on P) | `race/lib.js` | `lib.js`, used in `main.js` | Follows my ship through a small `pilot` object; will be replaced by my Bézier cameras (S2) |
+| three.js r187 | `race/vendor/` | `vendor/` | Nothing |
 
 ## Assets
 | File | Source | Licence |
@@ -26,3 +38,5 @@ In this folder: `python3 -m http.server 8405`, then open http://localhost:8405/ 
 | Tool | What I asked | What I kept |
 |------|--------------|-------------|
 | Claude | Project roadmap; step-by-step setup (copying the Week 9 files, git) | The plan and the setup steps; no game code |
+| Claude | Removing the race-only parts of step10.js | The cleaned main.js (deletions only) |
+| Claude | Debugging main.js (bad import path, undefined sx/sy, unused clamp results, leftover driver references) | The fixes |
