@@ -261,7 +261,7 @@ function checkCollisions(dt) {
     if (!rock.alive) continue;
     if (ship.position.distanceTo(rock.pos) < SHIP_R + rock.r) {        // sphere–sphere: |c1 − c2| < r1 + r2
       rock.alive = false;      // the asteroid is destroyed
-      lives--;                 // the player loses a life
+      lives--; hitFlash.value = 1;                // the player loses a life
       invuln = 2;              // 2 s of invulnerability
       console.log(`Hit! Lives left: ${lives}`);
       if (lives <= 0) {
@@ -369,8 +369,16 @@ function updateLasers(dt, key) {
   }
 }
 
+// ENVIRONMENT MAPPING (3.3)
+const cubeRT = new THREE.CubeRenderTarget(256);              // six 256 × 256 textures
+const cubeCam = new THREE.CubeCamera(0.5, 20000, cubeRT);    // six 90° cameras at one point
 
-
+const canopyGeo = new THREE.SphereGeometry(0.55, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);   // upper half of a sphere
+const canopyMat = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, metalness: 1, roughness: 0.05, envMap: cubeRT.texture });   // a mirror
+const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+canopy.scale.set(1, 1, 1.6);
+canopy.position.set(0, 0.45, -0.8);
+hull.add(canopy);
 
 
 
@@ -398,6 +406,9 @@ for (let i = 0; i < 8; i++)                     // a JavaScript loop: unrolled i
 const glow = bloom(colour, 0.6, 0.35, 1.5);
 const vignette = float(1).sub(toCentre.length().mul(0.9).pow(2.5));   // 1 in the middle, darker corners
 let final = sum.div(8).add(glow.rgb).mul(vignette);   // the last pass: blur + glow, × vignette
+
+const hitFlash = uniform(0);                                   // 1 right after a hit, fades to 0
+final = final.add(vec3(0.8, 0, 0).mul(hitFlash));              // add red to every pixel (a point operation, Week 7 L16)
 pipeline.outputNode = vec4(final, 1);           // what the last full-screen pass writes
 
 
@@ -718,6 +729,13 @@ gameLoop({ renderer, camera, rig, title: 'Space Racer', frame(dt, t) {
   updateAsteroids(dt);                          // move the asteroids
   checkCollisions(dt);                          // see if the ship hit any of them
   updateBooms(dt);                              // animate the explosions
+
+  const shipWasVisible = ship.visible;
+  ship.visible = false;
+  cubeCam.position.copy(ship.position); cubeCam.update(renderer, scene);   // the canopy's reflection: the ship is invisible to itself
+  ship.visible = shipWasVisible;
+  hitFlash.value = Math.max(0, hitFlash.value - dt * 2);
+
 
   pipeline.render();                            // scene pass + bloom passes + final pass
 } });

@@ -367,7 +367,7 @@ export class CameraRig {
     if (k('q')) move.y -= 1;                         // down
     cam.position.addScaledVector(move, speed);
     cam.position.addScaledVector(fwd, push);
-    cam.position.y = Math.max(0.3, cam.position.y);  // stay above the ground
+    //cam.position.y = Math.max(0.3, cam.position.y);  // stay above the ground
     cam.lookAt(cam.position.clone().add(fwd));
   }
 }
