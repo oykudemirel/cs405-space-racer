@@ -142,8 +142,8 @@ engineR.add(flameR);
 const MIN_SPEED = 40;                               // m/s
 const MAX_SPEED = 120;                              // m/s
 const ACCELERATION = 30;                           // m/s²
-const STRAFE = 20;                                  // m/s
-const LIMIT = 60;                                   // m
+const STRAFE = 35;                                  // m/s
+const LIMIT = 80;                                   // m
 
 let shipSpeed = 60
 
@@ -175,8 +175,96 @@ function resetShip() {
   ship.position.set(0, 0, 0);
   ship.rotation.set(0, 0, 0);
   shipSpeed = 60;
+  lives = 3;
+  invuln = 0;
+  for (const rock of rocks) rock.alive = true;
 }
+
 const pilot = { pos: ship.position, forward: new THREE.Vector3(0, 0, -1) };   // what CameraRig follows (until Aşama 5)
+
+
+// ASTEROIDS (G3)
+const N_AST = 150;
+const SHIP_R = 2.5;
+
+
+const rockColor = colourTexture('textures/rock_color.jpg');   // colour → sRGB (T1)
+
+const rockNormal = dataTexture('textures/rock_normal.jpg');   
+
+
+const rockGeo = new THREE.IcosahedronGeometry(1, 1);   
+const rockMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, map: rockColor, normalMap: rockNormal });
+
+const asteroids = new THREE.InstancedMesh(rockGeo, rockMat, N_AST);   // one geometry, one material, N_AST copies
+scene.add(asteroids);
+
+const rocks = [];   // the asteroid positions and radii, used for collision detection
+for (let i = 0; i < N_AST; i++) {
+  const r = 2 + Math.random() * 6;                     // radius between 2 and 8 m
+  const x = (Math.random() - 0.5) * 140;               // random x position
+  const y = (Math.random() - 0.5) * 140;               // random y position
+  const z = -(300 + Math.random() * 6700);      // along the route: −300 … −7000
+
+  const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();   // random rotation axis
+  const spin = 0.3 + Math.random() * 1.2;
+  const vel = Math.random() < 0.5 ? new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, 0) : new THREE.Vector3();
+
+
+
+  rocks.push({ pos: new THREE.Vector3(x, y, z), r, axis, angle: 0, spin, vel, alive: true });
+  asteroids.setColorAt(i, new THREE.Color().setHSL(0.05 + Math.random() * 0.1, 0.3, 0.4 + Math.random() * 0.3));
+}
+
+const dummy = new THREE.Object3D();
+
+function updateAsteroids(dt) {
+  for (let i = 0; i < rocks.length; i++) {
+    const rock = rocks[i];
+    if (!rock.alive) dummy.scale.setScalar(0); 
+    else {
+      rock.pos.add(rock.vel.clone().multiplyScalar(dt));
+      rock.angle += rock.spin * dt;
+      
+      dummy.position.copy(rock.pos);
+      dummy.quaternion.setFromAxisAngle(rock.axis, rock.angle);
+      dummy.scale.setScalar(rock.r);
+    }
+    dummy.updateMatrix();
+    asteroids.setMatrixAt(i, dummy.matrix);
+
+    }
+    asteroids.instanceMatrix.needsUpdate = true;   // send the new matrices to the GPU}  
+  }
+
+
+
+let lives = 3;   // the player has 3 lives, lost when the ship hits an asteroid
+let invuln = 0;   // seconds of invulnerability after a hit (ship flashes)
+
+
+function checkCollisions(dt) {
+  invuln = Math.max(0, invuln - dt);                                   // count down, never below 0
+  ship.visible = invuln === 0 || Math.floor(invuln * 10) % 2 === 0;    // flash while invulnerable
+  if (invuln > 0) return;                                              // invulnerable: no hits
+
+  for (const rock of rocks) {
+    if (!rock.alive) continue;
+    if (ship.position.distanceTo(rock.pos) < SHIP_R + rock.r) {        // sphere–sphere: |c1 − c2| < r1 + r2
+      rock.alive = false;      // the asteroid is destroyed
+      lives--;                 // the player loses a life
+      invuln = 2;              // 2 s of invulnerability
+      console.log(`Hit! Lives left: ${lives}`);
+      if (lives <= 0) {
+        console.log('Game Over!');
+        resetShip();           // temporary: Aşama 4 turns this into a game-over screen
+      }
+      break;                   // one hit per frame is enough
+    }
+  }
+}
+
+
 
 
 
@@ -302,8 +390,10 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
       
       + ` · ${paused ? 'free camera' : CameraRig.names[rig.mode]}`
       + ` · planet ${Math.round(ship.position.distanceTo(planet.position) - 600)} m`
+      + ` · lives ${lives}`
 
       + ` · ${shown} render pass${shown === 1 ? '' : 'es'} per frame · ${fps.toFixed(0)} fps` + (paused ? ' · PAUSED' : '');
+
 
     window.__race.passes = shown; window.__race.frames++; window.__race.ready = true;
   });
@@ -327,6 +417,9 @@ gameLoop({ renderer, camera, rig, title: 'Space Racer', frame(dt, t) {
   
   flameL.scale.z = 1 + 0.3 * Math.sin(t * 30);
   flameR.scale.z = 1 + 0.3 * Math.sin(t * 30);
+
+  updateAsteroids(dt);                          // move the asteroids
+  checkCollisions(dt);                          // see if the ship hit any of them
 
   pipeline.render();                            // scene pass + bloom passes + final pass
 } });
