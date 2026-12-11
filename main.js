@@ -182,6 +182,9 @@ function resetShip() {
   for (const rock of rocks) rock.alive = true;
   for (const b of bolts) scene.remove(b.mesh); bolts.length = 0;   // remove flying bolts
   for (const b of booms) scene.remove(b.mesh); booms.length = 0;   // remove explosions
+
+  camPos.set(0, 3, 9); camLook.set(0, 0.8, -6); camVel.set(0, 0, 0); lookVel.set(0, 0, 0);   // reset the camera
+  
 }
 
 const pilot = { pos: ship.position, forward: new THREE.Vector3(0, 0, -1) };   // what CameraRig follows (until Aşama 5)
@@ -397,6 +400,75 @@ const vignette = float(1).sub(toCentre.length().mul(0.9).pow(2.5));   // 1 in th
 let final = sum.div(8).add(glow.rgb).mul(vignette);   // the last pass: blur + glow, × vignette
 pipeline.outputNode = vec4(final, 1);           // what the last full-screen pass writes
 
+
+// CAMERAS (S2): cubic Bézier curves, evaluated by me (Bernstein form)
+function bezier(P, t, out) {
+  const s = 1 - t;
+  // → b0, b1, b2, b3: dört Bernstein katsayısı (yukarıdaki formülden)
+  const b0 = s * s * s;
+  const b1 = 3 * s * s * t;
+  const b2 = 3 * s * t * t;
+  const b3 = t * t * t;
+  // → out'u sıfırla: out.set(0, 0, 0)
+  out.set(0, 0, 0);
+  // → her noktayı katsayısıyla ekle: out.addScaledVector(P[0], b0) … P[3] için de
+  out.addScaledVector(P[0], b0);
+  out.addScaledVector(P[1], b1);
+  out.addScaledVector(P[2], b2);
+  out.addScaledVector(P[3], b3);
+  return out;
+}
+
+
+function makeCurve(p0, v0, p3, v3, T) {
+  const P1 = p0.clone().addScaledVector(v0, T / 3);
+  const P2 = p3.clone().addScaledVector(v3, -T / 3);   // arrives at P3 with velocity v3
+  return [p0.clone(), P1, P2, p3.clone()];
+}
+
+const CHASE_T = 0.4;                              // s: how far behind the chase curve lags
+const CHASE_OFFSET = new THREE.Vector3(0, 3, 9);  // behind (+z) and above the ship
+const LOOK_OFFSET  = new THREE.Vector3(0, 0.8, -6); // a point in front of the ship
+const camPos = new THREE.Vector3(0, 3, 9), camLook = new THREE.Vector3(0, 0.8, -6);
+const camVel = new THREE.Vector3(), lookVel = new THREE.Vector3();
+const shipVel = new THREE.Vector3(), prevShip = new THREE.Vector3();
+let view = 'chase';                               // 'chase' | 'cockpit' (5B)
+
+function updateCamera(step) {
+  if (step === 0) return;                          // frozen: the camera stays where it is
+
+  // the ship's velocity (from its movement this frame)
+  shipVel.subVectors(ship.position, prevShip).divideScalar(step);
+  prevShip.copy(ship.position);
+
+  const oldPos = camPos.clone(), oldLook = camLook.clone();
+
+  // chase: a new curve every frame from where the camera is, with its current velocity
+  const want = ship.position.clone().add(CHASE_OFFSET);
+  const wantLook = ship.position.clone().add(LOOK_OFFSET);
+  const curve = makeCurve(camPos, camVel, want, shipVel, CHASE_T);
+  bezier(curve, step / CHASE_T, camPos);
+  const lookCurve = makeCurve(camLook, lookVel, wantLook, shipVel, CHASE_T);
+  bezier(lookCurve, step / CHASE_T, camLook);
+
+  // the camera's velocity for the next frame's curve (C1)
+  camVel.subVectors(camPos, oldPos).divideScalar(step);
+  lookVel.subVectors(camLook, oldLook).divideScalar(step);
+
+  camera.position.copy(camPos);
+  camera.lookAt(camLook);
+}
+
+
+
+
+
+
+
+
+
+
+
 // ── the game loop: run() calls frame() once per displayed frame (see lib.js) ──
 
 const rig = new CameraRig(camera, pilot, new THREE.Vector3(0, 20, 30));   // follows the ship (until Aşama 5)
@@ -456,7 +528,7 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
     else if (state === 'playing' && c === 'g') { state = 'god'; rig.startFree(); }
     else if (state === 'god' && c === 'g') { rig.stopFree(); state = 'playing'; }
     else if (state !== 'start' && c === 'r') { resetShip(); state = 'playing'; }
-    else if (state === 'playing' && c === 'c') { rig.mode = (rig.mode + 1) % 4; rig.first = true; }
+    
     
 
 
@@ -515,7 +587,7 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
         updateLasers(dt, key);                       //    fire and move the bolts
         if (ship.position.distanceTo(planet.position) < 1.5 * 600) state = 'win';   // G2: inside the sphere 1.5 × the planet's radius
       }
-      rig.update(dt);                                // 2. the camera follows the ship
+      updateCamera(dt);                                // 2. the camera follows the ship
     }
     if (state !== shownState) { updateScreen(); shownState = state; }   // redraw the screen only when the state changes
 
@@ -531,7 +603,7 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
 
     hud.textContent = `speed ${Math.round(shipSpeed)} m/s`
       
-      + ` · ${state === 'god' ? 'god mode' : CameraRig.names[rig.mode]}`
+      + ` · ${state === 'god' ? 'god mode' : view}`
       + ` · planet ${Math.round(ship.position.distanceTo(planet.position) - 600)} m`
       + ` · lives ${lives}`
       + ` · score ${score}`
