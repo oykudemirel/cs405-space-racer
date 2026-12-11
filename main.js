@@ -177,6 +177,8 @@ function resetShip() {
   shipSpeed = 60;
   lives = 3;
   invuln = 0;
+  score = 0;
+  cooldown = 0;
   for (const rock of rocks) rock.alive = true;
 }
 
@@ -266,6 +268,108 @@ function checkCollisions(dt) {
 
 
 
+// LASER, SCORE
+const BOLT_SPEED = 200;
+const FIRE_COOLDOWN = 0.2;
+const BOLT_LIFE = 2;
+const DIR = new THREE.Vector3(0, 0, -1);
+let cooldown = 0;
+let score = 0;
+
+const bolts = [];
+const booms = [];
+
+
+const boltGeo = new THREE.BoxGeometry(0.15, 0.15, 3);
+const boltMat = new THREE.MeshBasicNodeMaterial();
+boltMat.colorNode = vec3(1.0, 0.1, 0.1).mul(5);   // HDR red: brighter than 1, so bloom picks it up 
+
+const boomGeo = new THREE.SphereGeometry(1, 16, 8);
+const boomMat = new THREE.MeshBasicNodeMaterial();
+boomMat.colorNode = vec3(1.0, 0.5, 0.1).mul(4);   
+
+
+
+
+function segmentHitsSphere(p0, d, L, c, r) {
+  const m = new THREE.Vector3().subVectors(p0, c);  // → m = p0 − c                  (new THREE.Vector3().subVectors(...))
+  const b = m.dot(d);
+  const cc = m.dot(m) - r * r;
+  if (cc <= 0) return true;     // (starts inside)
+  const disc = b * b - cc;
+  if (disc < 0) return false;
+  const t = -b - Math.sqrt(disc);
+  return 0 <= t && t <= L;
+}
+
+function spawnBoom(pos, r) {
+  const mesh = new THREE.Mesh(boomGeo, boomMat);
+  mesh.position.copy(pos);
+  scene.add(mesh);
+  booms.push({ mesh, r, t: 0 });    
+}
+
+function updateBooms(dt) {
+  for (let i = booms.length - 1; i >= 0; i--) {
+    const boom = booms[i];
+    boom.t += dt;
+    boom.mesh.scale.setScalar(boom.r * (1 + 1.5 * Math.sin(Math.PI * boom.t / 0.4)));   // grows to 2.5× and shrinks back in 0.4 s
+    if (boom.t > 0.4) {
+      scene.remove(boom.mesh);
+      booms.splice(i, 1); 
+    }
+  }
+}
+
+function updateLasers(dt, key) {
+  cooldown = Math.max(0, cooldown - dt);
+
+  if (key[' '] && cooldown === 0 && dt > 0) {
+    const mesh = new THREE.Mesh(boltGeo, boltMat);
+    mesh.position.copy(ship.position).add(new THREE.Vector3(0, 0, -3));
+    scene.add(mesh);
+    bolts.push({ mesh, life: BOLT_LIFE });
+    cooldown = FIRE_COOLDOWN;
+  }
+
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    const bolt = bolts[i];
+    const p0 = bolt.mesh.position.clone();
+    const L = BOLT_SPEED * dt;
+    let hit = false;
+
+    for (const rock of rocks) {
+      if (!rock.alive) continue;
+      if (segmentHitsSphere(p0, DIR, L, rock.pos, rock.r)) {
+      
+        rock.alive = false;
+        
+        score ++; 
+        
+        spawnBoom(rock.pos, rock.r);
+        hit = true;
+        break;
+      }
+    }
+
+    
+    bolt.life -= dt;
+    if (hit || bolt.life <= 0) {
+      scene.remove(bolt.mesh);
+      bolts.splice(i, 1);
+      continue;
+    }
+    bolt.mesh.position.addScaledVector(DIR, L);
+  }
+}
+
+
+
+
+
+
+
+
 
 
 //  STEP 6 · environment map: the same sky, looked up by the REFLECTED direction 
@@ -299,7 +403,7 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
   document.body.appendChild(renderer.domElement);   // the WebGPU canvas
   const hud = document.createElement('div'); hud.id = 'hud'; document.body.appendChild(hud);
   const help = document.createElement('div'); help.id = 'keys'; document.body.appendChild(help);
-  const keysDriving = '<b>W / S</b> faster / slower · <b>← → ↑ ↓</b> steer · <b>C</b> camera · <b>P</b> pause + free camera · <b>R</b> restart'
+  const keysDriving = '<b>W / S</b> faster / slower · <b>← → ↑ ↓</b> steer · <b>C</b> camera · <b>P</b> pause + free camera · <b>R</b> restart · <b>Space</b> fire';
 
   const keysFree = 'FREE CAMERA · drag to look · <b>W A S D</b> / arrows move · <b>Q E</b> down/up · wheel · <b>Shift</b> fast · <b>P</b> back to the game';
   help.innerHTML = keysDriving;
@@ -375,7 +479,8 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
     if (paused) {                                    // … but you can still fly the camera
       rig.updateFree(realDt, key, wheelPush); wheelPush = 0;
     } else {
-      updateShip(dt, key);                        
+      updateShip(dt, key);      
+      updateLasers(dt, key);                  
       rig.update(dt);                              
     }
     passes = 0;
@@ -391,6 +496,7 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
       + ` · ${paused ? 'free camera' : CameraRig.names[rig.mode]}`
       + ` · planet ${Math.round(ship.position.distanceTo(planet.position) - 600)} m`
       + ` · lives ${lives}`
+      + ` · score ${score}`
 
       + ` · ${shown} render pass${shown === 1 ? '' : 'es'} per frame · ${fps.toFixed(0)} fps` + (paused ? ' · PAUSED' : '');
 
@@ -420,6 +526,7 @@ gameLoop({ renderer, camera, rig, title: 'Space Racer', frame(dt, t) {
 
   updateAsteroids(dt);                          // move the asteroids
   checkCollisions(dt);                          // see if the ship hit any of them
+  updateBooms(dt);                              // animate the explosions
 
   pipeline.render();                            // scene pass + bloom passes + final pass
 } });
