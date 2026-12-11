@@ -22,7 +22,7 @@ All reused code comes from the CS405 Week 9 race game (`race/` folder).
 | Sky dome | `step10.js` | `main.js` | Star texture; `depthWrite = false`, `renderOrder = -1` so the far planet is not hidden |
 | Post-processing (speed blur, bloom, vignette) | `step10.js` | `main.js` | Blur driven by the ship's speed (above 80 m/s) |
 | `gameLoop()` | `run()` in `race/lib.js` | `main.js` | Removed autopilot and laps; new keys (W/S, arrows, R restart); new HUD (speed, distance to the planet) |
-| `CameraRig` (chase camera, free camera on P) | `race/lib.js` | `lib.js`, used in `main.js` | Follows my ship through a small `pilot` object; will be replaced by my Bézier cameras (S2) |
+| `CameraRig` (chase camera, free camera on P) | `race/lib.js` | `lib.js`, used in `main.js` | Only the free camera (startFree / updateFree / turnFree) is still used, for God mode the chase camera is my own Bézier code (updateCamera)." |
 | three.js r187 | `race/vendor/` | `vendor/` | Nothing |
 
 ## Assets

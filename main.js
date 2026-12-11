@@ -434,24 +434,62 @@ const camVel = new THREE.Vector3(), lookVel = new THREE.Vector3();
 const shipVel = new THREE.Vector3(), prevShip = new THREE.Vector3();
 let view = 'chase';                               // 'chase' | 'cockpit' (5B)
 
-function updateCamera(step) {
-  if (step === 0) return;                          // frozen: the camera stays where it is
 
-  // the ship's velocity (from its movement this frame)
+const ZERO = new THREE.Vector3();
+const COCKPIT      = new THREE.Vector3(0, 1.0, -1.5);   // ship frame: on top of the hull, near the nose
+const COCKPIT_LOOK = new THREE.Vector3(0, 1.0, -20);    // ship frame: straight ahead
+let flight = [];                                          // queued curve segments: { P, L, T, t, local, done }
+const toLocal = v => ship.worldToLocal(v.clone());        // world point → ship frame
+
+
+
+
+
+function updateCamera(step) {
+  if (step === 0) return;
+  ship.updateMatrixWorld();                        // so localToWorld uses this frame's ship pose
+
+  // (shipVel, prevShip, oldPos, oldLook satırların burada aynen kalıyor)
   shipVel.subVectors(ship.position, prevShip).divideScalar(step);
   prevShip.copy(ship.position);
-
   const oldPos = camPos.clone(), oldLook = camLook.clone();
 
-  // chase: a new curve every frame from where the camera is, with its current velocity
-  const want = ship.position.clone().add(CHASE_OFFSET);
-  const wantLook = ship.position.clone().add(LOOK_OFFSET);
-  const curve = makeCurve(camPos, camVel, want, shipVel, CHASE_T);
-  bezier(curve, step / CHASE_T, camPos);
-  const lookCurve = makeCurve(camLook, lookVel, wantLook, shipVel, CHASE_T);
-  bezier(lookCurve, step / CHASE_T, camLook);
+  if (flight.length > 0) {                         // 1. flying along a curve
+    const seg = flight[0];
+    // → seg.t'yi step / seg.T kadar artır, 1'i geçmesin (Math.min)
+    seg.t += step / seg.T;
+    seg.t = Math.min(seg.t, 1);
+    // → bezier(seg.P, seg.t, camPos)
+    bezier(seg.P, seg.t, camPos);
+    // → bezier(seg.L, seg.t, camLook)
+    bezier(seg.L, seg.t, camLook);
+    if (seg.local) {
+      // → ikisini de dünyaya çevir: ship.localToWorld(camPos), ship.localToWorld(camLook)
+      ship.localToWorld(camPos);
+      ship.localToWorld(camLook);
+    }
+    if (seg.t >= 1) {
+      // → kuyruktan çıkar: flight.shift()
+      flight.shift();
+      // → seg.done varsa çağır
+      if (seg.done) seg.done();
+    }
+  } else if (view === 'cockpit') {                 // 2. rigidly attached to the ship
+    camPos.copy(COCKPIT);
+    ship.localToWorld(camPos);
+    camLook.copy(COCKPIT_LOOK);
+    ship.localToWorld(camLook);
+  } else {                                         // 3. chase (your 5A code, unchanged)
+    const want = ship.position.clone().add(CHASE_OFFSET);       // behind and above the ship
+    const wantLook = ship.position.clone().add(LOOK_OFFSET);
 
-  // the camera's velocity for the next frame's curve (C1)
+    const curve = makeCurve(camPos, camVel, want, shipVel, CHASE_T);
+    bezier(curve, step / CHASE_T, camPos);
+    const lookCurve = makeCurve(camLook, lookVel, wantLook, shipVel, CHASE_T);
+    bezier(lookCurve, step / CHASE_T, camLook);
+  }
+
+  // (camVel, lookVel, camera.position, camera.lookAt satırların burada aynen kalıyor)
   camVel.subVectors(camPos, oldPos).divideScalar(step);
   lookVel.subVectors(camLook, oldLook).divideScalar(step);
 
@@ -460,7 +498,50 @@ function updateCamera(step) {
 }
 
 
+function flyLocal(toPos, toLook, T, done) {
+  ship.updateMatrixWorld();
+  const inv = ship.quaternion.clone().invert();              // undoes the ship's rotation
+  const v  = camVel.clone().sub(shipVel).applyQuaternion(inv);   // camera velocity relative to the ship, in its frame
+  const lv = lookVel.clone().sub(shipVel).applyQuaternion(inv);
+  flight = [{
+    
+    P: makeCurve(toLocal(camPos), v, toPos, ZERO, T),
+    L: makeCurve(toLocal(camLook), lv, toLook, ZERO, T),
+    T, t: 0, local: true, done
+  }];
+}
 
+function startIntro() {
+  const A0 = new THREE.Vector3(120, 40, -200), A1 = new THREE.Vector3(120, 40, -60);
+  const A2 = new THREE.Vector3(60, 25, 40),    J  = new THREE.Vector3(0, 15, 60);   // J: the joint
+
+  const B1 = new THREE.Vector3(2 * J.x - A2.x, 2 * J.y - A2.y, 2 * J.z - A2.z); // → B1 = 2J − A2        (C1 at the joint: B1 − J = J − A2)
+  const B2 = new THREE.Vector3(-10, 6, 25),    B3 = CHASE_OFFSET.clone();          // ends behind the ship
+
+  const look = [LOOK_OFFSET, LOOK_OFFSET, LOOK_OFFSET, LOOK_OFFSET];              // keep looking just ahead of the ship
+  flight = [
+    { P: [A0, A1, A2, J],  L: look, T: 2.5, t: 0, local: false },
+    { P: [J, B1, B2, B3],  L: look, T: 2.5, t: 0, local: false, done: () => { state = 'playing'; } },
+  ];
+  camPos.copy(A0); camLook.copy(LOOK_OFFSET); camVel.set(0, 0, 0); lookVel.set(0, 0, 0);
+  camera.position.copy(camPos); camera.lookAt(camLook);       // the start screen shows the first frame of the intro
+}
+
+
+function startReturn() {
+  rig.stopFree();
+  camPos.copy(camera.position);                                              // start where the free camera is
+  camLook.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
+  camVel.set(0, 0, 0); lookVel.set(0, 0, 0);
+  const wantPos  = ship.position.clone().add(CHASE_OFFSET);
+  const wantLook = ship.position.clone().add(LOOK_OFFSET);
+  flight = [{
+    P: makeCurve(camPos, ZERO, wantPos, ZERO, 2),
+    L: makeCurve(camLook, ZERO, wantLook, ZERO, 2),
+    T: 2, t: 0, local: false,
+    done: () => { view = 'chase'; state = 'playing'; },   // S4: resume only after the flight back
+  }];
+}
 
 
 
@@ -494,7 +575,7 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
     // the screen for the current state: the overlay text and the key help in the corner
   function updateScreen() {
     // 1. playing and god mode: no overlay; every other state: show it
-    overlay.style.display = (state === 'playing' || state === 'god') ? 'none' : 'flex';
+    overlay.style.display = (state === 'playing' || state === 'god' || state === 'intro' || state === 'return') ? 'none' : 'flex';
 
     // 2. what the overlay says
     if (state === 'start') {
@@ -526,8 +607,12 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
     else if (state === 'playing' && c === 'p') state = 'paused';
     else if (state === 'paused' && c === 'p') state = 'playing';
     else if (state === 'playing' && c === 'g') { state = 'god'; rig.startFree(); }
-    else if (state === 'god' && c === 'g') { rig.stopFree(); state = 'playing'; }
-    else if (state !== 'start' && c === 'r') { resetShip(); state = 'playing'; }
+    else if (state === 'god' && c === 'g') { startReturn(); state = 'return'; }
+    else if (state !== 'start' && c === 'r') { resetShip(); startIntro(); state = 'intro'; }
+    else if (state === 'playing' && c === 'c' && flight.length === 0) {
+      view === 'chase' ? flyLocal(COCKPIT, COCKPIT_LOOK, 1, () => { view = 'cockpit'; }) :
+        flyLocal(CHASE_OFFSET, LOOK_OFFSET, 1, () => { view = 'chase'; });
+    }
     
     
 
@@ -587,7 +672,7 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
         updateLasers(dt, key);                       //    fire and move the bolts
         if (ship.position.distanceTo(planet.position) < 1.5 * 600) state = 'win';   // G2: inside the sphere 1.5 × the planet's radius
       }
-      updateCamera(dt);                                // 2. the camera follows the ship
+      updateCamera(state === 'playing' ? dt : (state === 'intro' || state === 'return') ? realDt : 0);                              // 2. the camera follows the ship
     }
     if (state !== shownState) { updateScreen(); shownState = state; }   // redraw the screen only when the state changes
 
@@ -618,11 +703,7 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
 
 
 
-
-
-
-
-
+startIntro();   // the intro camera flight before the game starts
 
 gameLoop({ renderer, camera, rig, title: 'Space Racer', frame(dt, t) {
   dome.position.copy(camera.position);          // the sky moves with us: it is "infinitely far"
