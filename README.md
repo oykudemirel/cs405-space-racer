@@ -36,7 +36,7 @@ All reused code comes from the CS405 Week 9 race game (`race/` folder).
 | textures/ship_rough.jpg  | ambientCG, MetalPlates001                 | CC0 1.0 |
 | textures/rock_color.jpg  | ambientCG, Rock030 (ambientcg.com)            | CC0 1.0 |
 | textures/rock_normal.jpg | ambientCG, Rock030 (NormalGL)                 | CC0 1.0 |
-
+| fonts/PressStart2P-Regular.ttf | Google Fonts, Press Start 2P by CodeMan38 | SIL Open Font License 1.1 |
 
 ## AI use
 | Tool | What I asked | What I kept |

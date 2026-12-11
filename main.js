@@ -180,6 +180,8 @@ function resetShip() {
   score = 0;
   cooldown = 0;
   for (const rock of rocks) rock.alive = true;
+  for (const b of bolts) scene.remove(b.mesh); bolts.length = 0;   // remove flying bolts
+  for (const b of booms) scene.remove(b.mesh); booms.length = 0;   // remove explosions
 }
 
 const pilot = { pos: ship.position, forward: new THREE.Vector3(0, 0, -1) };   // what CameraRig follows (until Aşama 5)
@@ -236,16 +238,18 @@ function updateAsteroids(dt) {
     asteroids.setMatrixAt(i, dummy.matrix);
 
     }
-    asteroids.instanceMatrix.needsUpdate = true;   // send the new matrices to the GPU}  
+    asteroids.instanceMatrix.needsUpdate = true;    
   }
 
 
 
 let lives = 3;   // the player has 3 lives, lost when the ship hits an asteroid
+let state = 'start';
 let invuln = 0;   // seconds of invulnerability after a hit (ship flashes)
 
 
 function checkCollisions(dt) {
+  if (state !== 'playing') return;                                    // no hits on the start, pause, god, game-over or win screens
   invuln = Math.max(0, invuln - dt);                                   // count down, never below 0
   ship.visible = invuln === 0 || Math.floor(invuln * 10) % 2 === 0;    // flash while invulnerable
   if (invuln > 0) return;                                              // invulnerable: no hits
@@ -258,8 +262,7 @@ function checkCollisions(dt) {
       invuln = 2;              // 2 s of invulnerability
       console.log(`Hit! Lives left: ${lives}`);
       if (lives <= 0) {
-        console.log('Game Over!');
-        resetShip();           // temporary: Aşama 4 turns this into a game-over screen
+        state = 'gameover';    // G8: the game-over screen shows the score
       }
       break;                   // one hit per frame is enough
     }
@@ -403,9 +406,10 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
   document.body.appendChild(renderer.domElement);   // the WebGPU canvas
   const hud = document.createElement('div'); hud.id = 'hud'; document.body.appendChild(hud);
   const help = document.createElement('div'); help.id = 'keys'; document.body.appendChild(help);
-  const keysDriving = '<b>W / S</b> faster / slower · <b>← → ↑ ↓</b> steer · <b>C</b> camera · <b>P</b> pause + free camera · <b>R</b> restart · <b>Space</b> fire';
+  const overlay = document.createElement('div'); overlay.id = 'overlay'; document.body.appendChild(overlay);
+  const keysDriving = '<b>W / S</b> faster / slower · <b>← → ↑ ↓</b> steer · <b>C</b> camera · <b>P</b> pause · <b>G</b> god mode · <b>R</b> restart · <b>Space</b> fire';
 
-  const keysFree = 'FREE CAMERA · drag to look · <b>W A S D</b> / arrows move · <b>Q E</b> down/up · wheel · <b>Shift</b> fast · <b>P</b> back to the game';
+  const keysFree = 'GOD MODE · drag to look · <b>W A S D</b> / arrows move · <b>Q E</b> down/up · wheel · <b>Shift</b> fast · <b>G</b> back to the game';
   help.innerHTML = keysDriving;
   if (!embed) {
     const h = document.createElement('div'); h.id = 'title'; h.textContent = title;
@@ -414,12 +418,31 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
 
   // ---- keyboard: key[name] is true while that key is held down
   const key = {};
-  let paused = false, wheelPush = 0;
-  const setPaused = v => {
-    paused = v;
-    if (paused) rig.startFree(); else rig.stopFree();   // pausing hands the camera to you
-    help.innerHTML = paused ? keysFree : keysDriving;
-  };
+  let wheelPush = 0, shownState = '';
+    // the screen for the current state: the overlay text and the key help in the corner
+  function updateScreen() {
+    // 1. playing and god mode: no overlay; every other state: show it
+    overlay.style.display = (state === 'playing' || state === 'god') ? 'none' : 'flex';
+
+    // 2. what the overlay says
+    if (state === 'start') {
+      overlay.innerHTML = `
+        <h1>SPACE RACER</h1>
+        <p>Fly to the planet. Shoot asteroids with the laser: 1 point each. An asteroid that hits you costs one of your 3 lives.</p>
+        <p><b>W / S</b> faster / slower · <b>← → ↑ ↓</b> steer · <b>Space</b> fire<br>
+           <b>P</b> pause · <b>G</b> god mode · <b>C</b> camera · <b>R</b> restart</p>
+        <p><b>Press Enter to start</b></p>`;
+    } else if (state === 'paused') {
+      overlay.innerHTML = `<h1>PAUSED</h1><p>P to continue</p>`;
+    } else if (state === 'gameover') {
+      overlay.innerHTML = `<h1>GAME OVER</h1><p>Score ${score}</p><p>R to restart</p>`;
+    } else if (state === 'win') {
+      overlay.innerHTML = `<h1>YOU REACHED THE PLANET</h1><p>Score ${score}</p><p>R to restart</p>`;
+    }
+
+    // 3. the key help in the bottom-right corner
+    help.innerHTML = state === 'god' ? keysFree : keysDriving;
+  }
   addEventListener('keydown', e => {
     // in a slide: the clicker's PgUp/PgDn and Esc belong to the deck, not to the game
     if (['PageUp', 'PageDown', 'Escape'].includes(e.key) && parent !== window) {
@@ -427,13 +450,19 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
     }
     key[e.key] = true;
     const c = e.key.toLowerCase();
-    if (c === 'p') setPaused(!paused);
-    else if (!paused) {                              // game keys only while the game runs
-      
-      if (c === 'c') { rig.mode = (rig.mode + 1) % 4; rig.first = true; }
-      if (c === 'r') resetShip();
+    if (state === 'start' && e.key === 'Enter') state = 'playing';
+    else if (state === 'playing' && c === 'p') state = 'paused';
+    else if (state === 'paused' && c === 'p') state = 'playing';
+    else if (state === 'playing' && c === 'g') { state = 'god'; rig.startFree(); }
+    else if (state === 'god' && c === 'g') { rig.stopFree(); state = 'playing'; }
+    else if (state !== 'start' && c === 'r') { resetShip(); state = 'playing'; }
+    else if (state === 'playing' && c === 'c') { rig.mode = (rig.mode + 1) % 4; rig.first = true; }
+    
 
-    }
+
+
+
+
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();   // do not scroll the page
   });
   addEventListener('keyup', e => { key[e.key] = false; key[e.key.toLowerCase()] = false; key[e.key.toUpperCase()] = false; });
@@ -442,13 +471,13 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
   // ---- mouse, used by the free camera: drag to look, wheel to move forwards/backwards
   const cv = renderer.domElement;
   let dragging = false, lx = 0, ly = 0;
-  cv.addEventListener('pointerdown', e => { if (!paused) return; dragging = true; lx = e.clientX; ly = e.clientY; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointerdown', e => { if (state !== 'god') return; dragging = true; lx = e.clientX; ly = e.clientY; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', e => {
     if (!dragging) return;
     rig.turnFree(e.clientX - lx, e.clientY - ly); lx = e.clientX; ly = e.clientY;
   });
   cv.addEventListener('pointerup', () => { dragging = false; });
-  cv.addEventListener('wheel', e => { if (!paused) return; e.preventDefault(); wheelPush -= e.deltaY * 0.02; }, { passive: false });
+  cv.addEventListener('wheel', e => { if (state !== 'god') return; e.preventDefault(); wheelPush -= e.deltaY * 0.02; }, { passive: false });
 
   // ---- the canvas fills the window; at most 2 device pixels per CSS pixel
   const resize = () => {
@@ -468,21 +497,30 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
 
   // ---- the loop
   let last = performance.now(), t = 0, fps = 60, acc = 0, frames = 0;
-  window.__race = { renderer, camera, rig, ready: false, frames: 0, setPaused };   // for tests
+  window.__race = { renderer, camera, rig, ready: false, frames: 0};   // for tests
   renderer.setAnimationLoop(() => {                  // called before every screen refresh (≈ 60 /s)
     const now = performance.now();
     const realDt = Math.min(0.05, (now - last) / 1000);   // seconds since the last frame, at most 0.05
     last = now;                                      // (after a stall the game does not jump)
-    let dt = paused ? 0 : realDt;                    // paused: game time stops …
+    let dt = state === 'playing' ? realDt : 0;                    // paused: game time stops …
     if (window.__race.fixedDt) dt = window.__race.fixedDt;   // (tests only)
     t += dt;
-    if (paused) {                                    // … but you can still fly the camera
+    
+    
+    if (state === 'god') {                           // god mode: the game is frozen, you fly the camera
       rig.updateFree(realDt, key, wheelPush); wheelPush = 0;
     } else {
-      updateShip(dt, key);      
-      updateLasers(dt, key);                  
-      rig.update(dt);                              
+      if (state === 'playing') {
+        updateShip(dt, key);                         // 1. move the ship
+        updateLasers(dt, key);                       //    fire and move the bolts
+        if (ship.position.distanceTo(planet.position) < 1.5 * 600) state = 'win';   // G2: inside the sphere 1.5 × the planet's radius
+      }
+      rig.update(dt);                                // 2. the camera follows the ship
     }
+    if (state !== shownState) { updateScreen(); shownState = state; }   // redraw the screen only when the state changes
+
+
+
     passes = 0;
     frame(dt, t);                                   
     shown = passes;
@@ -493,12 +531,12 @@ function gameLoop({ renderer, camera, rig, title, frame }) {
 
     hud.textContent = `speed ${Math.round(shipSpeed)} m/s`
       
-      + ` · ${paused ? 'free camera' : CameraRig.names[rig.mode]}`
+      + ` · ${state === 'god' ? 'god mode' : CameraRig.names[rig.mode]}`
       + ` · planet ${Math.round(ship.position.distanceTo(planet.position) - 600)} m`
       + ` · lives ${lives}`
       + ` · score ${score}`
 
-      + ` · ${shown} render pass${shown === 1 ? '' : 'es'} per frame · ${fps.toFixed(0)} fps` + (paused ? ' · PAUSED' : '');
+      + ` · ${shown} render pass${shown === 1 ? '' : 'es'} per frame · ${fps.toFixed(0)} fps`;
 
 
     window.__race.passes = shown; window.__race.frames++; window.__race.ready = true;
