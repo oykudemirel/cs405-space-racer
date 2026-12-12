@@ -264,6 +264,7 @@ function checkCollisions(dt) {
       console.log(`Hit! Lives left: ${lives}`);
       if (lives <= 0) {
         state = 'gameover';    // G8: the game-over screen shows the score
+        hitFlash.value = 0; 
       }
       break;                  
     }
